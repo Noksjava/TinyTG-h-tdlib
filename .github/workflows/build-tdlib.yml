@@ -1,0 +1,47 @@
+name: Build TDLib from official source
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/build-tdlib.yml
+      - build-tdlib.sh
+      - upstream.env
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+  artifact-metadata: write
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y binutils gperf libssl-dev ninja-build php-cli zlib1g-dev
+      - name: Compile and check the pinned Telegram source
+        run: bash build-tdlib.sh "$RUNNER_TEMP" "$GITHUB_WORKSPACE/dist"
+      - name: Attest the exact binary and its upstream source
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: dist/libtdjson.so
+          predicate-type: https://github.com/Noksjava/TinyTG-h-tdlib/blob/main/README.md#signed-build-record
+          predicate-path: dist/tdlib-source.json
+      - name: Include the signed record
+        env:
+          ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: cp -- "$ATTESTATION_BUNDLE" dist/tdlib-attestation.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tdlib-linux-aarch64
+          path: dist/
+          if-no-files-found: error
